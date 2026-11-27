@@ -1,0 +1,403 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.streamflow.player.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.streamflow.player.data.Playlist
+import com.streamflow.player.data.PlaylistRepository
+import java.net.URI
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
+    val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var toDelete by remember { mutableStateOf<Playlist?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(message) {
+        val m = message ?: return@LaunchedEffect
+        snackbar.showSnackbar(m)
+        vm.consumeMessage()
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("StreamFlow", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Lecteur IPTV",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Réglages")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        floatingActionButton = {
+            if (playlists.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { showAdd = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Ajouter") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White,
+                )
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { pad ->
+        if (playlists.isEmpty()) {
+            EmptyHome(Modifier.padding(pad)) { showAdd = true }
+        } else {
+            LazyColumn(
+                modifier = Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(playlists, key = { it.id }) { p ->
+                    PlaylistCard(
+                        playlist = p,
+                        busy = p.id in busy,
+                        onOpen = { onOpen(p) },
+                        onRefresh = { vm.refresh(p) },
+                        onDelete = { toDelete = p },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAdd) {
+        AddPlaylistDialog(
+            onDismiss = { showAdd = false },
+            onAdd = { name, url ->
+                showAdd = false
+                vm.add(name, url)
+            },
+        )
+    }
+    if (showSettings) {
+        SettingsDialog(
+            current = vm.userAgent,
+            onDismiss = { showSettings = false },
+            onSave = {
+                vm.userAgent = it
+                showSettings = false
+            },
+        )
+    }
+    toDelete?.let { p ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("Supprimer la playlist ?") },
+            text = { Text("« ${p.name} » et ses favoris seront supprimés de l'appareil.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(p)
+                    toDelete = null
+                }) { Text("Supprimer") }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Annuler") } },
+        )
+    }
+}
+
+@Composable
+private fun EmptyHome(modifier: Modifier, onAdd: () -> Unit) {
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .background(Brush.linearGradient(listOf(Accent, AccentCyan)), RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(56.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Bienvenue", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Ajoutez votre playlist M3U ou vos identifiants Xtream Codes pour commencer.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onAdd) {
+            Icon(Icons.Filled.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Ajouter une playlist")
+        }
+    }
+}
+
+@Composable
+private fun PlaylistCard(
+    playlist: Playlist,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onRefresh: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val host = remember(playlist.url) {
+        runCatching { URI(playlist.url).host }.getOrNull() ?: playlist.url
+    }
+    val updated = remember(playlist.updatedAt) {
+        if (playlist.updatedAt == 0L) "Jamais chargée"
+        else "MAJ " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date(playlist.updatedAt))
+    }
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().tvFocus(shape),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .background(Brush.linearGradient(listOf(Accent, AccentCyan)), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    playlist.name.trim().firstOrNull()?.uppercase() ?: "P",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    playlist.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    host,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${playlist.channelCount} éléments · $updated",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (busy) {
+                CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
+            } else {
+                IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "Actualiser") }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Filled.Delete, "Supprimer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf("") }
+    var user by rememberSaveable { mutableStateOf("") }
+    var pass by rememberSaveable { mutableStateOf("") }
+
+    val finalUrl = if (mode == 0) {
+        withScheme(url.trim())
+    } else {
+        val s = withScheme(server.trim()).trimEnd('/')
+        if (s.isEmpty() || user.isBlank() || pass.isBlank()) ""
+        else "$s/get.php?username=${enc(user.trim())}&password=${enc(pass.trim())}&type=m3u_plus&output=ts"
+    }
+    val valid = finalUrl.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ajouter une playlist") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Lien M3U") })
+                    FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Xtream Codes") })
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nom (optionnel)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (mode == 0) {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("URL de la playlist (.m3u)") },
+                        placeholder = { Text("http://…") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("Serveur (http://hôte:port)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = user,
+                        onValueChange = { user = it },
+                        label = { Text("Nom d'utilisateur") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        label = { Text("Mot de passe") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    val n = name.trim().ifEmpty {
+                        runCatching { URI(finalUrl).host }.getOrNull() ?: "Ma playlist"
+                    }
+                    onAdd(n, finalUrl)
+                },
+            ) { Text("Ajouter") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}
+
+@Composable
+private fun SettingsDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var ua by rememberSaveable { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Réglages") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "User-Agent utilisé pour les playlists et la lecture. Certains fournisseurs exigent une valeur précise.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = ua,
+                    onValueChange = { ua = it },
+                    label = { Text("User-Agent") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(onClick = { ua = PlaylistRepository.DEFAULT_USER_AGENT }) {
+                    Text("Valeur par défaut")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(ua) }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}
+
+private fun withScheme(s: String): String =
+    if (s.isEmpty() || s.contains("://")) s else "http://$s"
+
+private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
