@@ -254,6 +254,8 @@ class PlayerActivity : Activity() {
         val p = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
             .build()
         p.setAudioAttributes(
             AudioAttributes.Builder()
@@ -364,11 +366,23 @@ class PlayerActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val controllerHidden = !playerView.isControllerFullyVisible
+            val isLive = PlayerQueue.current?.type == ContentType.LIVE
+            // Films / séries : gauche-droite = reculer / avancer de 10 s, comme les autres lecteurs.
+            if (!isLive && controllerHidden &&
+                (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)
+            ) {
+                player?.let { if (code == KeyEvent.KEYCODE_DPAD_LEFT) it.seekBack() else it.seekForward() }
+                playerView.showController()
+                consumedKey = code
+                return true
+            }
+            // Haut / bas : changement de chaîne uniquement en TV en direct.
+            // Sur un film, ces touches affichent la barre de lecture (comme OK).
             val delta = when (code) {
                 KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> 1
                 KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> -1
-                KeyEvent.KEYCODE_DPAD_UP -> if (controllerHidden) -1 else 0
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (controllerHidden) 1 else 0
+                KeyEvent.KEYCODE_DPAD_UP -> if (controllerHidden && isLive) -1 else 0
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (controllerHidden && isLive) 1 else 0
                 else -> 0
             }
             if (delta != 0) {

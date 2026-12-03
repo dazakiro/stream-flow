@@ -103,6 +103,7 @@ object M3uParser {
 
     private fun detectType(url: String): ContentType {
         val u = url.lowercase()
+        if (u.contains("action=get_series_info")) return ContentType.SERIES
         if (u.contains("/series/")) return ContentType.SERIES
         if (u.contains("/movie/")) return ContentType.MOVIE
         val path = u.substringBefore('?')

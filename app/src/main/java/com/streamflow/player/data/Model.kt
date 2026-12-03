@@ -12,6 +12,10 @@ data class Channel(
     val referrer: String?,
 )
 
+/** Fiche série Xtream : les épisodes se chargent à l'ouverture. */
+val Channel.isSeriesInfo: Boolean
+    get() = url.contains("action=get_series_info")
+
 data class Playlist(
     val id: String,
     val name: String,

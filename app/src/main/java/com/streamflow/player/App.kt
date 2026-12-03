@@ -27,7 +27,23 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { crashFile().writeText(error.stackTraceToString().take(6000)) }
+            previous?.uncaughtException(thread, error)
+        }
         repository = PlaylistRepository(this, http)
+    }
+
+    fun crashFile() = java.io.File(filesDir, "crash.txt")
+
+    /** Dernier plantage enregistré (affiché puis effacé). */
+    fun takeCrash(): String? {
+        val f = crashFile()
+        if (!f.exists()) return null
+        val text = runCatching { f.readText() }.getOrNull()
+        f.delete()
+        return text?.takeIf { it.isNotBlank() }
     }
 
     /** Cache logos/affiches en mémoire + disque : défilement fluide. */

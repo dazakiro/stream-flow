@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -164,6 +166,25 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
             },
         )
     }
+    val crash by vm.lastCrash.collectAsStateWithLifecycle()
+    crash?.let { text ->
+        AlertDialog(
+            onDismissRequest = { vm.lastCrash.value = null },
+            title = { Text("L'app s'est fermée la dernière fois") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Fais une capture de ce message et envoie-la pour correction :",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(text.take(1500), style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.lastCrash.value = null }) { Text("Fermer") } },
+        )
+    }
+
     toDelete?.let { p ->
         AlertDialog(
             onDismissRequest = { toDelete = null },

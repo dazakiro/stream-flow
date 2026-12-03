@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.streamflow.player.data.Channel
 import com.streamflow.player.data.Playlist
+import com.streamflow.player.data.isSeriesInfo
+import androidx.activity.compose.BackHandler
 import com.streamflow.player.player.PlayerActivity
 import com.streamflow.player.player.PlayerQueue
 
@@ -75,12 +77,23 @@ fun BrowseScreen(playlist: Playlist, onBack: () -> Unit) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
+    var openSeries by remember { mutableStateOf<Channel?>(null) }
+
     val play: (Int) -> Unit = { index ->
-        PlayerQueue.set(state.channels, index)
-        context.startActivity(Intent(context, PlayerActivity::class.java))
+        val item = state.channels.getOrNull(index)
+        if (item != null && item.isSeriesInfo) {
+            openSeries = item
+        } else if (item != null) {
+            PlayerQueue.set(state.channels, index)
+            context.startActivity(Intent(context, PlayerActivity::class.java))
+        }
     }
 
-    Scaffold(
+    val seriesOpen = openSeries
+    if (seriesOpen != null) {
+        BackHandler { openSeries = null }
+        SeriesScreen(series = seriesOpen, onBack = { openSeries = null })
+    } else Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(

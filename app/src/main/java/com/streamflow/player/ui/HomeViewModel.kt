@@ -23,6 +23,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
+    /** Rapport du dernier plantage, s'il y en a eu un. */
+    val lastCrash = MutableStateFlow((app as App).takeCrash())
+
     var userAgent: String
         get() = repo.userAgent
         set(value) {
