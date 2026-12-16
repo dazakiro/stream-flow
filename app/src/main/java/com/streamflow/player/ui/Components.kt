@@ -1,5 +1,6 @@
 package com.streamflow.player.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,13 +50,21 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.streamflow.player.data.Channel
 
-/** Contour lumineux quand l'élément a le focus (télécommande Android TV). */
-fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier = composed {
+/**
+ * Mise en évidence nette de l'élément sélectionné à la télécommande :
+ * léger zoom, fond violet et contour blanc.
+ */
+fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp), scale: Float = 1.03f): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
+    val s by animateFloatAsState(if (focused) scale else 1f, label = "focusScale")
     val color = MaterialTheme.colorScheme.primary
     Modifier
-        .background(if (focused) color.copy(alpha = 0.22f) else Color.Transparent, shape)
-        .border(if (focused) 2.dp else 0.dp, if (focused) color else Color.Transparent, shape)
+        .graphicsLayer {
+            scaleX = s
+            scaleY = s
+        }
+        .background(if (focused) color.copy(alpha = 0.35f) else Color.Transparent, shape)
+        .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
         .onFocusChanged { focused = it.isFocused }
 }
 
@@ -129,12 +139,20 @@ fun ChannelRow(
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge,
         )
-        IconButton(onClick = onToggleFavorite) {
-            Icon(
-                imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
-                tint = if (favorite) FavPink else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (LocalTvMode.current) {
+            // Télécommande : pas de bouton séparé (appui long sur OK = favori)
+            if (favorite) {
+                Icon(Icons.Filled.Favorite, contentDescription = "Favori", tint = FavPink,
+                    modifier = Modifier.padding(horizontal = 12.dp).size(22.dp))
+            }
+        } else {
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
+                    tint = if (favorite) FavPink else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -146,13 +164,14 @@ fun PosterCard(
     favorite: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    progress: Float = 0f,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
             .padding(5.dp)
             .clip(shape)
-            .tvFocus(shape)
+            .tvFocus(shape, scale = 1.07f)
             .combinedClickable(onClick = onClick, onLongClick = onToggleFavorite)
             .padding(5.dp)
     ) {
@@ -171,6 +190,9 @@ fun PosterCard(
                     tint = FavPink,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp),
                 )
+            }
+            if (progress > 0f) {
+                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp))
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -209,5 +231,23 @@ fun CenterMessage(
             Spacer(Modifier.height(12.dp))
             TextButton(onClick = onAction) { Text(actionLabel) }
         }
+    }
+}
+
+/** Barre de progression fine (film / épisode commencé). */
+@Composable
+fun ProgressBar(progress: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.25f))
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .height(4.dp)
+                .background(if (progress >= 0.95f) AccentCyan else MaterialTheme.colorScheme.primary)
+        )
     }
 }

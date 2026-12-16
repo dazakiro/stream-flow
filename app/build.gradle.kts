@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.streamflow.player"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.streamflow.player"
-        minSdk = 21
+        minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildTypes {
@@ -65,12 +65,15 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Lecteur : Media3 / ExoPlayer (HLS, DASH, MPEG-TS, MP4, MKV)
-    val media3 = "1.4.1"
+    val media3 = "1.9.0"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
+    // Décodeur audio logiciel FFmpeg (AC3, E-AC3, DTS, TrueHD…) : corrige les films
+    // en VF sans son sur les box/projecteurs sans décodeur Dolby. Même version que Media3.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")

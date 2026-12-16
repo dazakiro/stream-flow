@@ -41,6 +41,13 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
             prefs.edit().putString(KEY_UA, value.trim()).apply()
         }
 
+    /** Mode d'affichage : "auto" (détection), "tv" (télécommande) ou "touch" (tactile). */
+    var displayMode: String
+        get() = prefs.getString(KEY_DISPLAY, "auto") ?: "auto"
+        set(value) {
+            prefs.edit().putString(KEY_DISPLAY, value).apply()
+        }
+
     // ---------- Playlists ----------
 
     fun getPlaylists(): List<Playlist> {
@@ -455,6 +462,7 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
         const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_UA = "user_agent"
+        private const val KEY_DISPLAY = "display_mode"
         private val STREAM_FIELDS = setOf(
             "name", "stream_id", "series_id", "stream_icon", "cover", "category_id", "container_extension",
         )

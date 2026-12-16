@@ -3,6 +3,7 @@ package com.streamflow.player.player
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -14,9 +15,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.core.view.WindowCompat
@@ -38,7 +41,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.streamflow.player.App
+import com.streamflow.player.data.Channel
 import com.streamflow.player.data.ContentType
+import com.streamflow.player.data.HistoryEntry
 
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
@@ -48,12 +53,12 @@ class PlayerActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var positionView: TextView
     private lateinit var resizeView: TextView
+    private lateinit var listButton: TextView
     private lateinit var statusView: TextView
+    private lateinit var channelList: ListView
 
     private var player: ExoPlayer? = null
-    private val dataSourceFactory by lazy {
-        OkHttpDataSource.Factory(App.instance.http)
-    }
+    private val dataSourceFactory by lazy { OkHttpDataSource.Factory(App.instance.http) }
 
     private val handler = Handler(Looper.getMainLooper())
     private var retryCount = 0
@@ -62,12 +67,22 @@ class PlayerActivity : Activity() {
     private var resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     private var consumedKey = -1
 
+    private val isLive: Boolean
+        get() = PlayerQueue.current?.type == ContentType.LIVE
+
     private val hideTopBar = Runnable {
         if (::playerView.isInitialized && !playerView.isControllerFullyVisible) {
             topBar.visibility = View.GONE
         }
     }
+    private val hideStatus = Runnable { showStatus(null) }
     private val retryRunnable = Runnable { startCurrent() }
+    private val progressSaver = object : Runnable {
+        override fun run() {
+            saveProgress()
+            handler.postDelayed(this, 15_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +99,7 @@ class PlayerActivity : Activity() {
         }
         buildUi()
         hideSystemUi()
+        loadResumePosition()
     }
 
     // ------------------------------------------------------------------ UI
@@ -95,7 +111,7 @@ class PlayerActivity : Activity() {
 
         playerView = PlayerView(this).apply {
             useController = true
-            controllerShowTimeoutMs = 3500
+            controllerShowTimeoutMs = 4000
             controllerAutoShow = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             setShowNextButton(false)
@@ -114,6 +130,7 @@ class PlayerActivity : Activity() {
         }
         root.addView(playerView, FrameLayout.LayoutParams(MATCH, MATCH))
 
+        // Barre du haut : titre, position, liste, format, précédent / suivant
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -135,28 +152,36 @@ class PlayerActivity : Activity() {
             textSize = 13f
             setPadding(dp(12), 0, dp(8), 0)
         }
-        resizeView = TextView(this).apply {
-            text = "FIT"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), 0x99FFFFFF.toInt())
-            }
-            isFocusable = false
-            setOnClickListener { cycleResize() }
-        }
-        val prev = iconButton(android.R.drawable.ic_media_previous, "Chaîne précédente") { zap(-1) }
-        val next = iconButton(android.R.drawable.ic_media_next, "Chaîne suivante") { zap(1) }
+        listButton = pill("LISTE") { toggleChannelList() }
+        resizeView = pill("FIT") { cycleResize() }
+        val prev = iconButton(android.R.drawable.ic_media_previous, "Précédent") { zap(-1) }
+        val next = iconButton(android.R.drawable.ic_media_next, "Suivant") { zap(1) }
 
         topBar.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
         topBar.addView(positionView, LinearLayout.LayoutParams(WRAP, WRAP))
+        topBar.addView(listButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
         topBar.addView(resizeView, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
         topBar.addView(prev, LinearLayout.LayoutParams(dp(48), dp(48)))
         topBar.addView(next, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(topBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+
+        // Liste des chaînes (TV en direct : touche OK)
+        channelList = ListView(this).apply {
+            setBackgroundColor(0xF0101626.toInt())
+            divider = null
+            selector = ColorDrawable(0xCC8B5CF6.toInt())
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(0, dp(12), 0, dp(12))
+            clipToPadding = false
+            adapter = ChannelAdapter()
+            setOnItemClickListener { _, _, position, _ ->
+                hideChannelList()
+                playIndex(position)
+            }
+            visibility = View.GONE
+        }
+        root.addView(channelList, FrameLayout.LayoutParams(dp(380), MATCH, Gravity.START))
 
         statusView = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -177,6 +202,40 @@ class PlayerActivity : Activity() {
 
         setContentView(root)
         playerView.requestFocus()
+    }
+
+    private inner class ChannelAdapter : BaseAdapter() {
+        override fun getCount() = PlayerQueue.channels.size
+        override fun getItem(position: Int): Channel = PlayerQueue.channels[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val tv = (convertView as? TextView) ?: TextView(this@PlayerActivity).apply {
+                setTextColor(Color.WHITE)
+                textSize = 17f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(20), dp(12), dp(16), dp(12))
+            }
+            val ch = getItem(position)
+            tv.text = "${position + 1}   ${ch.name}"
+            tv.typeface = if (position == PlayerQueue.index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.setTextColor(if (position == PlayerQueue.index) 0xFF22D3EE.toInt() else Color.WHITE)
+            return tv
+        }
+    }
+
+    private fun pill(label: String, onClick: () -> Unit) = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), 0x99FFFFFF.toInt())
+        }
+        isFocusable = false
+        setOnClickListener { onClick() }
     }
 
     private fun iconButton(res: Int, desc: String, onClick: () -> Unit) = ImageButton(this).apply {
@@ -202,16 +261,20 @@ class PlayerActivity : Activity() {
 
     private fun showInfo() {
         val ch = PlayerQueue.current ?: return
-        titleView.text = ch.name
+        val series = PlayerQueue.series
+        titleView.text = if (series != null) "${series.name} · ${ch.group} · ${ch.name}" else ch.name
         positionView.text = "${PlayerQueue.index + 1} / ${PlayerQueue.channels.size}"
+        listButton.visibility = if (isLive) View.VISIBLE else View.GONE
         topBar.visibility = View.VISIBLE
         handler.removeCallbacks(hideTopBar)
         handler.postDelayed(hideTopBar, 4000)
     }
 
-    private fun showStatus(text: String?) {
+    private fun showStatus(text: String?, autoHideMs: Long = 0) {
+        handler.removeCallbacks(hideStatus)
         statusView.text = text ?: ""
         statusView.visibility = if (text == null) View.GONE else View.VISIBLE
+        if (text != null && autoHideMs > 0) handler.postDelayed(hideStatus, autoHideMs)
     }
 
     private fun cycleResize() {
@@ -223,6 +286,27 @@ class PlayerActivity : Activity() {
         resizeMode = mode
         playerView.resizeMode = mode
         resizeView.text = label
+        showStatus("Format : $label", 1500)
+    }
+
+    private val channelListVisible: Boolean
+        get() = ::channelList.isInitialized && channelList.visibility == View.VISIBLE
+
+    private fun toggleChannelList() {
+        if (channelListVisible) hideChannelList() else showChannelList()
+    }
+
+    private fun showChannelList() {
+        playerView.hideController()
+        (channelList.adapter as BaseAdapter).notifyDataSetChanged()
+        channelList.visibility = View.VISIBLE
+        channelList.setSelection(PlayerQueue.index)
+        channelList.requestFocus()
+    }
+
+    private fun hideChannelList() {
+        channelList.visibility = View.GONE
+        playerView.requestFocus()
     }
 
     // -------------------------------------------------------------- Lecteur
@@ -247,8 +331,11 @@ class PlayerActivity : Activity() {
             .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        // FFmpeg en priorité pour l'audio : AC3 / E-AC3 / DTS décodés en logiciel,
+        // donc du son même si la box ou le projecteur n'a pas de décodeur Dolby.
         val renderers = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         val p = ExoPlayer.Builder(this, renderers)
@@ -264,20 +351,38 @@ class PlayerActivity : Activity() {
                 .build(),
             true,
         )
+        // Piste audio française choisie par défaut quand il y en a plusieurs.
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguages("fr", "fra", "fre")
+            .build()
         p.addListener(listener)
         p.playWhenReady = true
         playerView.player = p
         player = p
+        handler.removeCallbacks(progressSaver)
+        handler.postDelayed(progressSaver, 15_000)
     }
 
     private fun releasePlayer() {
+        saveProgress()
         handler.removeCallbacksAndMessages(null)
         val p = player ?: return
-        if (PlayerQueue.current?.type != ContentType.LIVE) resumePosition = p.currentPosition
+        if (!isLive) resumePosition = p.currentPosition
         p.removeListener(listener)
         p.release()
         player = null
         if (::playerView.isInitialized) playerView.player = null
+    }
+
+    /** Reprend là où on s'était arrêté (historique). */
+    private fun loadResumePosition() {
+        val ch = PlayerQueue.current ?: return
+        if (ch.type == ContentType.LIVE) return
+        val pos = App.instance.history.get(ch.url)?.resumePositionMs ?: 0L
+        if (pos > 0) {
+            resumePosition = pos
+            showStatus("Reprise à ${formatTime(pos)}", 3500)
+        }
     }
 
     private fun startCurrent() {
@@ -310,20 +415,67 @@ class PlayerActivity : Activity() {
     private fun zap(delta: Int) {
         val n = PlayerQueue.channels.size
         if (n == 0) return
-        PlayerQueue.index = ((PlayerQueue.index + delta) % n + n) % n
+        playIndex(((PlayerQueue.index + delta) % n + n) % n)
+    }
+
+    private fun playIndex(index: Int) {
+        if (index !in PlayerQueue.channels.indices) return
+        saveProgress()
+        PlayerQueue.index = index
         retryCount = 0
         forceHls = false
         resumePosition = C.TIME_UNSET
         showStatus(null)
+        loadResumePosition()
         startCurrent()
         showInfo()
     }
 
+    /** Enregistre la position des films / épisodes dans l'historique. */
+    private fun saveProgress(finished: Boolean = false) {
+        val p = player ?: return
+        val ch = PlayerQueue.current ?: return
+        if (ch.type == ContentType.LIVE) return
+        val duration = p.duration
+        if (duration <= 0 || duration == C.TIME_UNSET) return
+        val position = if (finished) duration else p.currentPosition
+        if (position < 5_000 && !finished) return
+        val series = PlayerQueue.series
+        App.instance.history.save(
+            HistoryEntry(
+                playlistId = PlayerQueue.playlistId,
+                url = ch.url,
+                title = ch.name,
+                logo = ch.logo,
+                type = ch.type,
+                positionMs = position,
+                durationMs = duration,
+                updatedAt = System.currentTimeMillis(),
+                seriesUrl = series?.url,
+                seriesName = series?.name,
+                seriesLogo = series?.logo,
+                season = if (series != null) ch.group else null,
+            )
+        )
+    }
+
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) {
-                retryCount = 0
-                showStatus(null)
+            when (playbackState) {
+                Player.STATE_READY -> {
+                    retryCount = 0
+                    if (statusView.text.startsWith("Reconnexion")) showStatus(null)
+                }
+                Player.STATE_ENDED -> {
+                    saveProgress(finished = true)
+                    val ch = PlayerQueue.current
+                    // Série : épisode suivant automatiquement
+                    if (ch?.type == ContentType.SERIES && PlayerQueue.index < PlayerQueue.channels.size - 1) {
+                        showStatus("Épisode suivant…", 2500)
+                        playIndex(PlayerQueue.index + 1)
+                    }
+                }
+                else -> Unit
             }
         }
 
@@ -345,7 +497,7 @@ class PlayerActivity : Activity() {
                 // Coupure réseau / serveur : reconnexion automatique.
                 retryCount < MAX_RETRY -> {
                     retryCount++
-                    if (PlayerQueue.current?.type != ContentType.LIVE) resumePosition = p.currentPosition
+                    if (!isLive) resumePosition = p.currentPosition
                     showStatus("Reconnexion… ($retryCount/$MAX_RETRY)")
                     handler.postDelayed(retryRunnable, 1_200L * retryCount)
                 }
@@ -364,10 +516,39 @@ class PlayerActivity : Activity() {
             consumedKey = -1
             return true
         }
+
+        // Liste des chaînes ouverte : elle reçoit les touches, Retour la ferme.
+        if (channelListVisible) {
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT)
+            ) {
+                consumedKey = code
+                hideChannelList()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         if (event.action == KeyEvent.ACTION_DOWN) {
             val controllerHidden = !playerView.isControllerFullyVisible
-            val isLive = PlayerQueue.current?.type == ContentType.LIVE
-            // Films / séries : gauche-droite = reculer / avancer de 10 s, comme les autres lecteurs.
+
+            // Retour : ferme d'abord la barre de lecture, puis quitte.
+            if (code == KeyEvent.KEYCODE_BACK && !controllerHidden) {
+                consumedKey = code
+                playerView.hideController()
+                return true
+            }
+
+            // TV en direct : OK ouvre la liste des chaînes.
+            if (isLive && controllerHidden && (code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)
+            ) {
+                consumedKey = code
+                showChannelList()
+                return true
+            }
+
+            // Films / séries : gauche-droite = reculer / avancer de 10 s.
             if (!isLive && controllerHidden &&
                 (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)
             ) {
@@ -376,8 +557,8 @@ class PlayerActivity : Activity() {
                 consumedKey = code
                 return true
             }
+
             // Haut / bas : changement de chaîne uniquement en TV en direct.
-            // Sur un film, ces touches affichent la barre de lecture (comme OK).
             val delta = when (code) {
                 KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> 1
                 KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> -1
@@ -403,5 +584,13 @@ class PlayerActivity : Activity() {
         private const val MAX_RETRY = 5
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+        fun formatTime(ms: Long): String {
+            val total = ms / 1000
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
+            return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        }
     }
 }

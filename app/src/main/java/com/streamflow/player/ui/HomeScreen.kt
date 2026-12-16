@@ -3,6 +3,12 @@
 package com.streamflow.player.ui
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +88,14 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    val tv = LocalTvMode.current
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(playlists.isNotEmpty()) {
+        if (playlists.isNotEmpty()) {
+            delay(150)
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
 
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
@@ -104,7 +118,10 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showSettings = true }) {
+                    IconButton(
+                        onClick = { showSettings = true },
+                        modifier = Modifier.tvFocus(CircleShape, 1.15f),
+                    ) {
                         Icon(Icons.Filled.Settings, contentDescription = "Réglages")
                     }
                 },
@@ -114,7 +131,7 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
             )
         },
         floatingActionButton = {
-            if (playlists.isNotEmpty()) {
+            if (playlists.isNotEmpty() && !tv) {
                 ExtendedFloatingActionButton(
                     onClick = { showAdd = true },
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -141,7 +158,28 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
                         onOpen = { onOpen(p) },
                         onRefresh = { vm.refresh(p) },
                         onDelete = { toDelete = p },
+                        modifier = if (p.id == playlists.first().id) Modifier.focusRequester(firstFocus) else Modifier,
                     )
+                }
+                if (tv) {
+                    // Télécommande : bouton « Ajouter » dans la liste, facile à atteindre
+                    item(key = "__add__") {
+                        val shape = RoundedCornerShape(18.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                                .tvFocus(shape, scale = 1.02f)
+                                .clickable { showAdd = true }
+                                .padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Ajouter une playlist", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
                 }
             }
         }
@@ -159,9 +197,11 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
     if (showSettings) {
         SettingsDialog(
             current = vm.userAgent,
+            currentMode = vm.displayMode.value,
             onDismiss = { showSettings = false },
-            onSave = {
-                vm.userAgent = it
+            onSave = { ua, mode ->
+                vm.userAgent = ua
+                vm.setDisplayMode(mode)
                 showSettings = false
             },
         )
@@ -239,6 +279,7 @@ private fun PlaylistCard(
     onOpen: () -> Unit,
     onRefresh: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val host = remember(playlist.url) {
@@ -250,7 +291,7 @@ private fun PlaylistCard(
     }
     Card(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().tvFocus(shape),
+        modifier = modifier.fillMaxWidth().tvFocus(shape, scale = 1.02f),
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -293,9 +334,11 @@ private fun PlaylistCard(
             if (busy) {
                 CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
             } else {
-                IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "Actualiser") }
+                IconButton(onClick = onRefresh, modifier = Modifier.tvFocus(CircleShape, 1.15f)) {
+                    Icon(Icons.Filled.Refresh, "Actualiser")
+                }
             }
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, modifier = Modifier.tvFocus(CircleShape, 1.15f)) {
                 Icon(Icons.Filled.Delete, "Supprimer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -390,15 +433,37 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
 }
 
 @Composable
-private fun SettingsDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun SettingsDialog(
+    current: String,
+    currentMode: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
     var ua by rememberSaveable { mutableStateOf(current) }
+    var mode by rememberSaveable { mutableStateOf(currentMode) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Réglages") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Affichage", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "User-Agent utilisé pour les playlists et la lecture. Certains fournisseurs exigent une valeur précise.",
+                    "« Télécommande » : menu latéral pensé pour box, TV et projecteur.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to "Auto", "tv" to "Télécommande", "touch" to "Tactile").forEach { (key, label) ->
+                        FilterChip(selected = mode == key, onClick = { mode = key }, label = { Text(label) })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("User-Agent", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Utilisé pour les playlists et la lecture. Certains fournisseurs exigent une valeur précise.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -413,7 +478,7 @@ private fun SettingsDialog(current: String, onDismiss: () -> Unit, onSave: (Stri
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(ua) }) { Text("Enregistrer") } },
+        confirmButton = { TextButton(onClick = { onSave(ua, mode) }) { Text("Enregistrer") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
 }

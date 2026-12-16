@@ -26,6 +26,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Rapport du dernier plantage, s'il y en a eu un. */
     val lastCrash = MutableStateFlow((app as App).takeCrash())
 
+    private val _displayMode = MutableStateFlow(repo.displayMode)
+    /** "auto", "tv" ou "touch". */
+    val displayMode: StateFlow<String> = _displayMode
+
+    fun setDisplayMode(mode: String) {
+        repo.displayMode = mode
+        _displayMode.value = mode
+    }
+
     var userAgent: String
         get() = repo.userAgent
         set(value) {

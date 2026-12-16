@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.streamflow.player.App
 import com.streamflow.player.data.Channel
 import com.streamflow.player.data.ContentType
+import com.streamflow.player.data.HistoryEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -25,6 +26,7 @@ enum class Section(val label: String, val type: ContentType?) {
     MOVIES("Films", ContentType.MOVIE),
     SERIES("Séries", ContentType.SERIES),
     FAVORITES("Favoris", null),
+    HISTORY("Historique", null),
 }
 
 data class BrowseState(
@@ -49,7 +51,15 @@ private class ChannelIndex(val all: List<Channel>) {
 class BrowseViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = (app as App).repository
+    private val historyStore = (app as App).history
     private var playlistId: String? = null
+
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    /** Films / séries regardés (30 jours), une ligne par série. */
+    val history: StateFlow<List<HistoryEntry>> = _history
+    private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Progression de lecture par lien (barre sous les affiches). */
+    val progress: StateFlow<Map<String, Float>> = _progress
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading
@@ -77,6 +87,7 @@ class BrowseViewModel(app: Application) : AndroidViewModel(app) {
         if (playlistId == id) return
         playlistId = id
         favorites.value = repo.getFavorites(id)
+        refreshHistory()
         viewModelScope.launch {
             _loading.value = true
             _error.value = null
@@ -140,6 +151,25 @@ class BrowseViewModel(app: Application) : AndroidViewModel(app) {
         favorites.value = repo.toggleFavorite(id, c.url)
     }
 
+    fun refreshHistory() {
+        val id = playlistId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            _history.value = historyStore.forPlaylist(id)
+            _progress.value = historyStore.progressMap(id)
+        }
+    }
+
+    fun removeHistory(entry: HistoryEntry) {
+        historyStore.remove(entry)
+        refreshHistory()
+    }
+
+    fun clearHistory() {
+        val id = playlistId ?: return
+        historyStore.clear(id)
+        refreshHistory()
+    }
+
     fun clearError() {
         _error.value = null
     }
@@ -159,6 +189,7 @@ class BrowseViewModel(app: Application) : AndroidViewModel(app) {
 
         val base = when {
             s == Section.FAVORITES -> favList
+            s == Section.HISTORY -> emptyList()
             query.isNotEmpty() -> sectionAll
             g != null -> groupMap[g] ?: sectionAll
             else -> sectionAll
@@ -167,6 +198,7 @@ class BrowseViewModel(app: Application) : AndroidViewModel(app) {
 
         val counts = Section.entries.associateWith { sec ->
             if (sec == Section.FAVORITES) favList.size
+            else if (sec == Section.HISTORY) 0
             else sec.type?.let { idx.flat[it]?.size } ?: 0
         }
 

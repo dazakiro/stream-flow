@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.streamflow.player.data.HistoryStore
 import com.streamflow.player.data.PlaylistRepository
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -23,6 +24,8 @@ class App : Application(), ImageLoaderFactory {
 
     lateinit var repository: PlaylistRepository
         private set
+
+    val history: HistoryStore by lazy { HistoryStore(this) }
 
     override fun onCreate() {
         super.onCreate()
