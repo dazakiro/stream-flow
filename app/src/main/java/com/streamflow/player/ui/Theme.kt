@@ -20,10 +20,10 @@ private val Scheme = darkColorScheme(
     onSecondaryContainer = Color.White,
     background = Color(0xFF0B0F1A),
     onBackground = Color(0xFFE6E8EF),
-    surface = Color(0xFF131A2B),
+    surface = Color(0xFF1A2338),
     onSurface = Color(0xFFE6E8EF),
-    surfaceVariant = Color(0xFF1C2439),
-    onSurfaceVariant = Color(0xFF9AA3B8),
+    surfaceVariant = Color(0xFF242E47),
+    onSurfaceVariant = Color(0xFFB4BCD0),
     surfaceContainerHigh = Color(0xFF1A2135),
     outline = Color(0xFF3A4360),
 )

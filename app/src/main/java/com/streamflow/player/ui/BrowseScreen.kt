@@ -5,6 +5,7 @@ package com.streamflow.player.ui
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -67,9 +69,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -255,54 +257,56 @@ private fun TvBrowseLayout(
         if (!ok) runCatching { railFocus.requestFocus() }
     }
 
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Surface : fixe la couleur du texte (sinon noir par défaut, illisible sur fond sombre).
+    Surface(color = TvColors.Content, contentColor = Color.White) {
+    Row(Modifier.fillMaxSize()) {
         // --- Menu latéral
         Column(
             Modifier
-                .width(210.dp)
+                .width(220.dp)
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(vertical = 16.dp, horizontal = 10.dp)
-                .focusRestorer(),
+                .background(TvColors.Rail)
+                .padding(vertical = 18.dp, horizontal = 10.dp),
         ) {
             Text(
                 playlist.name,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = AccentCyan,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp, bottom = 16.dp),
+                modifier = Modifier.padding(start = 12.dp, bottom = 18.dp),
             )
             Section.entries.forEachIndexed { i, s ->
                 val count = if (s == Section.HISTORY) historyCount else state.counts[s] ?: 0
-                RailItem(
-                    icon = sectionIcon(s),
+                TvMenuItem(
                     label = s.label,
-                    badge = count.takeIf { it > 0 }?.toString(),
                     selected = s == state.section && !searchOpen,
-                    selectOnFocus = true,
+                    icon = sectionIcon(s),
+                    badge = count.takeIf { it > 0 }?.toString(),
                     modifier = if (i == 0) Modifier.focusRequester(railFocus) else Modifier,
-                    onClick = {
-                        searchOpen = false
-                        vm.setQuery("")
-                        if (s != state.section) vm.selectSection(s)
-                    },
-                )
+                ) {
+                    searchOpen = false
+                    vm.setQuery("")
+                    if (s != state.section) vm.selectSection(s)
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            RailItem(Icons.Filled.Search, "Rechercher", null, searchOpen, false) {
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(TvColors.Divider))
+            Spacer(Modifier.height(14.dp))
+            TvMenuItem("Rechercher", searchOpen, Icons.Filled.Search) {
                 searchOpen = true
                 if (state.section == Section.HISTORY || state.section == Section.FAVORITES) {
                     vm.selectSection(Section.LIVE)
                 }
             }
-            RailItem(Icons.Filled.Refresh, "Actualiser", null, false, false) { vm.reload() }
+            TvMenuItem("Actualiser", false, Icons.Filled.Refresh) { vm.reload() }
             Spacer(Modifier.weight(1f))
             Text(
-                "OK : lire · Appui long : favori\nRetour : revenir",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(10.dp),
+                "OK : ouvrir / lire\nAppui long : favori\nRetour : revenir",
+                style = MaterialTheme.typography.labelMedium,
+                color = TvColors.Muted,
+                modifier = Modifier.padding(12.dp),
             )
         }
 
@@ -310,21 +314,19 @@ private fun TvBrowseLayout(
         if (showGroups) {
             LazyColumn(
                 modifier = Modifier
-                    .width(270.dp)
+                    .width(280.dp)
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
-                    .focusRestorer(),
-                contentPadding = PaddingValues(8.dp),
+                    .background(TvColors.Groups),
+                contentPadding = PaddingValues(10.dp),
             ) {
                 item(key = "__all__") {
-                    GroupItem(
+                    TvMenuItem(
                         "Toutes les catégories", state.selectedGroup == null,
-                        selectOnFocus = true,
                         modifier = Modifier.focusRequester(groupFocus),
                     ) { vm.selectGroup(null) }
                 }
                 items(state.groups, key = { "g|$it" }) { g ->
-                    GroupItem(g, g == state.selectedGroup, selectOnFocus = true) { vm.selectGroup(g) }
+                    TvMenuItem(g, g == state.selectedGroup) { vm.selectGroup(g) }
                 }
             }
         }
@@ -350,6 +352,7 @@ private fun TvBrowseLayout(
             content(Modifier.weight(1f), contentFocus)
         }
     }
+    }
 }
 
 /** En recherche : choix de la section où chercher. */
@@ -374,41 +377,82 @@ private fun sectionIcon(s: Section): ImageVector = when (s) {
     Section.HISTORY -> Icons.Filled.DateRange
 }
 
+/** Couleurs à fort contraste pour TV / projecteur (les projecteurs délavent les teintes). */
+private object TvColors {
+    val Rail = Color(0xFF05070D)
+    val Groups = Color(0xFF0A0E19)
+    val Content = Color(0xFF0F1524)
+    val Divider = Color(0xFF2A3350)
+    val Text = Color(0xFFF2F4F8)
+    val Muted = Color(0xFFA9B2C7)
+    val FocusBg = Color.White
+    val FocusText = Color(0xFF0B0F1A)
+}
+
+/**
+ * Élément de menu pour la télécommande.
+ * - Sélectionné (ouvert) : fond violet, texte blanc.
+ * - Sous le curseur (focus) : fond BLANC, texte foncé, léger zoom → très visible.
+ * Le contenu ne change qu'à l'appui sur OK.
+ */
 @Composable
-private fun RailItem(
-    icon: ImageVector,
+private fun TvMenuItem(
     label: String,
-    badge: String?,
     selected: Boolean,
-    selectOnFocus: Boolean,
+    icon: ImageVector? = null,
+    badge: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "menuScale")
     val shape = RoundedCornerShape(12.dp)
+    val bg = when {
+        focused -> TvColors.FocusBg
+        selected -> MaterialTheme.colorScheme.primary
+        else -> Color.Transparent
+    }
+    val fg = when {
+        focused -> TvColors.FocusText
+        selected -> Color.White
+        else -> TvColors.Text
+    }
     Row(
         modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent, shape)
-            .tvFocus(shape, scale = 1.04f)
-            .onFocusChanged { if (it.isFocused && selectOnFocus && !selected) onClick() }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(bg, shape)
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon, contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(12.dp))
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp))
+        } else if (selected && !focused) {
+            Box(Modifier.size(6.dp).background(Color.White, RoundedCornerShape(3.dp)))
+            Spacer(Modifier.width(10.dp))
+        }
         Text(
-            label, modifier = Modifier.weight(1f),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
+            label,
+            modifier = Modifier.weight(1f),
+            color = fg,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         if (badge != null) {
-            Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (focused) TvColors.FocusText else if (selected) Color.White else TvColors.Muted,
+            )
         }
     }
 }
@@ -548,7 +592,6 @@ private fun GroupColumn(groups: List<String>, selected: String?, onSelect: (Stri
 private fun GroupItem(
     label: String,
     selected: Boolean,
-    selectOnFocus: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -565,7 +608,6 @@ private fun GroupItem(
             .padding(vertical = 2.dp)
             .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, shape)
             .tvFocus(shape)
-            .onFocusChanged { if (it.isFocused && selectOnFocus && !selected) onClick() }
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
     )
@@ -607,7 +649,7 @@ private fun HistoryList(
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().focusRestorer(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
     ) {
         items(entries, key = { it.seriesUrl ?: it.url }) { e ->
