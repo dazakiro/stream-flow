@@ -71,9 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamflow.player.data.Playlist
+import com.streamflow.player.data.PlaylistUrls
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Phone
 import com.streamflow.player.data.PlaylistRepository
 import java.net.URI
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,6 +88,7 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
 
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showRemote by rememberSaveable { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val tv = LocalTvMode.current
@@ -144,7 +147,7 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         if (playlists.isEmpty()) {
-            EmptyHome(Modifier.padding(pad)) { showAdd = true }
+            EmptyHome(Modifier.padding(pad), onAdd = { showAdd = true }, onRemote = { showRemote = true })
         } else {
             LazyColumn(
                 modifier = Modifier.padding(pad).fillMaxSize(),
@@ -180,6 +183,30 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
                             Text("Ajouter une playlist", style = MaterialTheme.typography.titleMedium)
                         }
                     }
+                    item(key = "__remote__") {
+                        val shape = RoundedCornerShape(18.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                                .tvFocus(shape, scale = 1.02f)
+                                .clickable { showRemote = true }
+                                .padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Phone, null, tint = AccentCyan)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Ajouter depuis mon téléphone", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Scanne un QR code et colle le lien sur ton téléphone",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -190,6 +217,19 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
             onDismiss = { showAdd = false },
             onAdd = { name, url ->
                 showAdd = false
+                vm.add(name, url)
+            },
+            onRemote = {
+                showAdd = false
+                showRemote = true
+            },
+        )
+    }
+    if (showRemote) {
+        RemoteAddDialog(
+            onDismiss = { showRemote = false },
+            onAdd = { name, url ->
+                showRemote = false
                 vm.add(name, url)
             },
         )
@@ -242,7 +282,8 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
 }
 
 @Composable
-private fun EmptyHome(modifier: Modifier, onAdd: () -> Unit) {
+private fun EmptyHome(modifier: Modifier, onAdd: () -> Unit, onRemote: () -> Unit) {
+    val emptyFocus = remember { FocusRequester() }
     Column(
         modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -268,6 +309,16 @@ private fun EmptyHome(modifier: Modifier, onAdd: () -> Unit) {
             Icon(Icons.Filled.Add, null)
             Spacer(Modifier.width(8.dp))
             Text("Ajouter une playlist")
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onRemote, modifier = Modifier.focusRequester(emptyFocus)) {
+            Icon(Icons.Filled.Phone, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Ajouter depuis mon téléphone")
+        }
+        LaunchedEffect(Unit) {
+            delay(150)
+            runCatching { emptyFocus.requestFocus() }
         }
     }
 }
@@ -346,7 +397,11 @@ private fun PlaylistCard(
 }
 
 @Composable
-private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+private fun AddPlaylistDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String, String) -> Unit,
+    onRemote: () -> Unit,
+) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
@@ -354,13 +409,7 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
     var user by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
 
-    val finalUrl = if (mode == 0) {
-        withScheme(url.trim())
-    } else {
-        val s = withScheme(server.trim()).trimEnd('/')
-        if (s.isEmpty() || user.isBlank() || pass.isBlank()) ""
-        else "$s/get.php?username=${enc(user.trim())}&password=${enc(pass.trim())}&type=m3u_plus&output=ts"
-    }
+    val finalUrl = if (mode == 0) PlaylistUrls.m3u(url) else PlaylistUrls.xtream(server, user, pass)
     val valid = finalUrl.isNotEmpty()
 
     AlertDialog(
@@ -368,6 +417,11 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
         title = { Text("Ajouter une playlist") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onRemote, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Phone, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saisir depuis mon téléphone")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Lien M3U") })
                     FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Xtream Codes") })
@@ -421,9 +475,7 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
             TextButton(
                 enabled = valid,
                 onClick = {
-                    val n = name.trim().ifEmpty {
-                        runCatching { URI(finalUrl).host }.getOrNull() ?: "Ma playlist"
-                    }
+                    val n = name.trim().ifEmpty { PlaylistUrls.defaultName(finalUrl) }
                     onAdd(n, finalUrl)
                 },
             ) { Text("Ajouter") }
@@ -482,8 +534,3 @@ private fun SettingsDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
 }
-
-private fun withScheme(s: String): String =
-    if (s.isEmpty() || s.contains("://")) s else "http://$s"
-
-private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
