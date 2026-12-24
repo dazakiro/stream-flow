@@ -65,6 +65,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,13 +109,25 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
         vm.consumeMessage()
     }
 
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1E1546), Color(0xFF0B0F1A), Color(0xFF0B0F1A))))
+    ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("StreamFlow", fontWeight = FontWeight.Bold)
+                        Text(
+                            buildAnnotatedString {
+                                append("Stream")
+                                withStyle(SpanStyle(color = AccentCyan)) { append("Flow") }
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
                         Text(
                             "Lecteur IPTV",
                             style = MaterialTheme.typography.labelMedium,
@@ -129,7 +144,7 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Color.Transparent,
                 ),
             )
         },
@@ -210,6 +225,8 @@ fun HomeScreen(vm: HomeViewModel, onOpen: (Playlist) -> Unit) {
                 }
             }
         }
+    }
+
     }
 
     if (showAdd) {

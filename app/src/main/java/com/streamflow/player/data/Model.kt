@@ -24,3 +24,14 @@ data class Playlist(
     val updatedAt: Long,
     val channelCount: Int,
 )
+
+/** Fiche d'une série Xtream : infos + épisodes (classés par saison). */
+data class SeriesDetails(
+    val plot: String?,
+    val genre: String?,
+    val year: String?,
+    val rating: String?,
+    val cast: String?,
+    val backdrop: String?,
+    val episodes: List<Channel>,
+)

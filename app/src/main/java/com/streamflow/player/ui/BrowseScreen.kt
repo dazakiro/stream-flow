@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -114,11 +115,9 @@ fun BrowseScreen(playlist: Playlist, onBack: () -> Unit) {
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val tv = LocalTvMode.current
 
     var openSeries by remember { mutableStateOf<Channel?>(null) }
-    var resuming by remember { mutableStateOf(false) }
 
     val play: (Int) -> Unit = { index ->
         val item = state.channels.getOrNull(index)
@@ -130,7 +129,8 @@ fun BrowseScreen(playlist: Playlist, onBack: () -> Unit) {
         }
     }
 
-    // Reprendre depuis l'historique
+    // Historique : un film reprend directement ; un épisode ouvre la page de la série
+    // (bouton « Reprendre » prêt, saison sélectionnée, autres épisodes accessibles).
     val resume: (HistoryEntry) -> Unit = { entry ->
         val seriesUrl = entry.seriesUrl
         if (seriesUrl == null) {
@@ -139,24 +139,11 @@ fun BrowseScreen(playlist: Playlist, onBack: () -> Unit) {
                 0, playlist.id,
             )
             startPlayer(context)
-        } else if (!resuming) {
-            resuming = true
-            scope.launch {
-                val series = Channel(
-                    entry.seriesName ?: entry.title, seriesUrl, entry.seriesLogo, "",
-                    ContentType.SERIES, null, null,
-                )
-                App.instance.repository.loadEpisodes(series)
-                    .onSuccess { episodes ->
-                        var i = episodes.indexOfFirst { it.url == entry.url }.coerceAtLeast(0)
-                        // Épisode terminé : on enchaîne sur le suivant
-                        if (entry.finished && i < episodes.size - 1) i++
-                        PlayerQueue.set(episodes, i, playlist.id, series)
-                        startPlayer(context)
-                    }
-                    .onFailure { openSeries = series }
-                resuming = false
-            }
+        } else {
+            openSeries = Channel(
+                entry.seriesName ?: entry.title, seriesUrl, entry.seriesLogo, "",
+                ContentType.SERIES, null, null,
+            )
         }
     }
 
@@ -197,9 +184,6 @@ fun BrowseScreen(playlist: Playlist, onBack: () -> Unit) {
             }
             if (loading && state.loaded) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            }
-            if (resuming) {
-                CenterMessage("Ouverture de l'épisode…", loading = true)
             }
             if (state.loaded && err != null) {
                 Text(
@@ -244,8 +228,17 @@ private fun TvBrowseLayout(
     val railFocus = remember { FocusRequester() }
     val groupFocus = remember { FocusRequester() }
     val contentFocus = remember { FocusRequester() }
-    val showGroups = state.section != Section.FAVORITES && state.section != Section.HISTORY &&
+    val keyFocus = remember { FocusRequester() }
+    val showGroups = !searchOpen && state.section != Section.FAVORITES && state.section != Section.HISTORY &&
         !state.searching && state.groups.isNotEmpty()
+
+    // Recherche ouverte : curseur directement sur le clavier
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            delay(120)
+            runCatching { keyFocus.requestFocus() }
+        }
+    }
 
     // Au premier affichage, focus sur les catégories (ou le contenu).
     LaunchedEffect(state.loaded) {
@@ -259,7 +252,11 @@ private fun TvBrowseLayout(
 
     // Surface : fixe la couleur du texte (sinon noir par défaut, illisible sur fond sombre).
     Surface(color = TvColors.Content, contentColor = Color.White) {
-    Row(Modifier.fillMaxSize()) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.horizontalGradient(listOf(TvColors.Content, Color(0xFF151B33))))
+    ) {
         // --- Menu latéral
         Column(
             Modifier
@@ -310,6 +307,11 @@ private fun TvBrowseLayout(
             )
         }
 
+        // --- Clavier de recherche (remplace les catégories)
+        if (searchOpen) {
+            TvSearchPanel(query, vm::setQuery, keyFocus)
+        }
+
         // --- Catégories
         if (showGroups) {
             LazyColumn(
@@ -333,21 +335,29 @@ private fun TvBrowseLayout(
 
         // --- Contenu
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            if (searchOpen) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SearchField(query, vm::setQuery, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    TvSectionChips(state.section, vm)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, top = 14.dp, bottom = 8.dp, end = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (searchOpen) "Recherche" else state.section.label,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    val sub = when {
+                        state.section == Section.HISTORY -> "$historyCount élément(s) · 30 derniers jours"
+                        searchOpen && query.isBlank() -> "Choisissez où chercher, puis tapez au clavier"
+                        else -> listOfNotNull(
+                            state.selectedGroup.takeIf { !searchOpen },
+                            "${formatCount(state.channels.size)} résultat(s)",
+                        ).joinToString("  ·  ")
+                    }
+                    Text(sub, style = MaterialTheme.typography.bodyMedium, color = TvColors.Muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
-            } else {
-                Text(
-                    listOfNotNull(state.section.label, state.selectedGroup).joinToString("  ›  "),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 18.dp, top = 16.dp, bottom = 6.dp, end = 18.dp),
-                )
+                if (searchOpen) TvSectionChips(state.section, vm)
             }
             content(Modifier.weight(1f), contentFocus)
         }
@@ -364,6 +374,7 @@ private fun TvSectionChips(current: Section, vm: BrowseViewModel) {
                 selected = s == current,
                 onClick = { vm.selectSection(s) },
                 label = { Text(s.label) },
+                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp), 1.08f),
             )
         }
     }
@@ -377,18 +388,6 @@ private fun sectionIcon(s: Section): ImageVector = when (s) {
     Section.HISTORY -> Icons.Filled.DateRange
 }
 
-/** Couleurs à fort contraste pour TV / projecteur (les projecteurs délavent les teintes). */
-private object TvColors {
-    val Rail = Color(0xFF05070D)
-    val Groups = Color(0xFF0A0E19)
-    val Content = Color(0xFF0F1524)
-    val Divider = Color(0xFF2A3350)
-    val Text = Color(0xFFF2F4F8)
-    val Muted = Color(0xFFA9B2C7)
-    val FocusBg = Color.White
-    val FocusText = Color(0xFF0B0F1A)
-}
-
 /**
  * Élément de menu pour la télécommande.
  * - Sélectionné (ouvert) : fond violet, texte blanc.
@@ -396,7 +395,7 @@ private object TvColors {
  * Le contenu ne change qu'à l'appui sur OK.
  */
 @Composable
-private fun TvMenuItem(
+fun TvMenuItem(
     label: String,
     selected: Boolean,
     icon: ImageVector? = null,
@@ -535,6 +534,11 @@ private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mod
         singleLine = true,
         placeholder = { Text("Rechercher…") },
         leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Effacer") }
+            }
+        },
         modifier = modifier.focusRequester(focus),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -735,3 +739,6 @@ private fun HistoryRow(
         )
     }
 }
+
+/** 8648 → « 8 648 » */
+fun formatCount(n: Int): String = String.format(Locale.FRANCE, "%,d", n).replace('\u202F', ' ').replace('\u00A0', ' ')

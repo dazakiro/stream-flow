@@ -300,7 +300,7 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
     }
 
     /** Épisodes d'une série Xtream, classés par saison. */
-    suspend fun loadEpisodes(series: Channel): Result<List<Channel>> = withContext(Dispatchers.IO) {
+    suspend fun loadEpisodes(series: Channel): Result<SeriesDetails> = withContext(Dispatchers.IO) {
         runCatching {
             val x = Xtream.from(series.url) ?: throw IOException("Lien de série invalide")
             val json = JSONObject(withRetry { getText(series.url) })
@@ -343,7 +343,21 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
                 }
             }
             if (out.isEmpty()) throw IOException("Aucun épisode disponible pour cette série")
-            out
+            val info = json.optJSONObject("info")
+            fun field(vararg keys: String): String? = keys.firstNotNullOfOrNull { k ->
+                info?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            }
+            val backdrop = info?.optJSONArray("backdrop_path")?.optString(0)
+                ?.takeIf { it.startsWith("http") }
+            SeriesDetails(
+                plot = field("plot", "description"),
+                genre = field("genre"),
+                year = field("releaseDate", "release_date", "year")?.take(4),
+                rating = field("rating")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { String.format(java.util.Locale.FRANCE, "%.1f", it) },
+                cast = field("cast"),
+                backdrop = backdrop ?: field("cover")?.takeIf { it.startsWith("http") },
+                episodes = out,
+            )
         }
     }
 

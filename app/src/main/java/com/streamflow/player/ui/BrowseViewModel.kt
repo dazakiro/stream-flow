@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 
 enum class Section(val label: String, val type: ContentType?) {
     LIVE("TV en direct", ContentType.LIVE),
@@ -45,6 +46,20 @@ private class ChannelIndex(val all: List<Channel>) {
     val flat: Map<ContentType, List<Channel>> = all.groupBy { it.type }
     val groups: Map<ContentType, Map<String, List<Channel>>> =
         flat.mapValues { (_, list) -> list.groupBy { it.group } }
+
+    /** Noms normalisés (minuscules, sans accents), calculés à la première recherche seulement. */
+    val searchNames: Map<ContentType, Array<String>> by lazy {
+        flat.mapValues { (_, list) -> Array(list.size) { i -> normalizeSearch(list[i].name) } }
+    }
+}
+
+private val COMBINING_MARKS = Regex("\\p{Mn}+")
+
+/** « Été Série » → « ete serie » : la recherche ignore accents et majuscules. */
+fun normalizeSearch(text: String): String {
+    val lower = text.lowercase()
+    if (lower.all { it.code < 128 }) return lower
+    return COMBINING_MARKS.replace(Normalizer.normalize(lower, Normalizer.Form.NFD), "")
 }
 
 @OptIn(FlowPreview::class)
@@ -184,17 +199,21 @@ class BrowseViewModel(app: Application) : AndroidViewModel(app) {
         val type = s.type
         val groupMap: Map<String, List<Channel>> = type?.let { idx.groups[it] } ?: emptyMap()
         val sectionAll: List<Channel> = type?.let { idx.flat[it] } ?: emptyList()
-        val query = q.trim()
+        val query = normalizeSearch(q.trim())
         val favList = idx.all.filter { it.url in f }
 
-        val base = when {
-            s == Section.FAVORITES -> favList
+        val list: List<Channel> = when {
             s == Section.HISTORY -> emptyList()
-            query.isNotEmpty() -> sectionAll
+            s == Section.FAVORITES ->
+                if (query.isEmpty()) favList else favList.filter { normalizeSearch(it.name).contains(query) }
+            query.isNotEmpty() && type != null -> {
+                val names = idx.searchNames[type]
+                if (names == null) emptyList()
+                else sectionAll.filterIndexed { i, _ -> names[i].contains(query) }
+            }
             g != null -> groupMap[g] ?: sectionAll
             else -> sectionAll
         }
-        val list = if (query.isEmpty()) base else base.filter { it.name.contains(query, ignoreCase = true) }
 
         val counts = Section.entries.associateWith { sec ->
             if (sec == Section.FAVORITES) favList.size
