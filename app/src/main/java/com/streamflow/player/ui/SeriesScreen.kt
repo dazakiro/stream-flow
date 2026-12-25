@@ -306,10 +306,15 @@ private fun EpisodeRow(number: Int, episode: Channel, history: HistoryEntry?, on
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box {
-            Logo(episode.name, episode.logo, Modifier.width(128.dp).height(72.dp), ContentScale.Crop)
+        // Taille fixe : la barre de progression reste dans la miniature
+        // (sinon elle prenait toute la largeur et écrasait le titre).
+        Box(Modifier.width(128.dp).height(72.dp)) {
+            Logo(episode.name, episode.logo, Modifier.matchParentSize(), ContentScale.Crop)
             if (history != null) {
-                ProgressBar(history.progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(5.dp))
+                ProgressBar(
+                    history.progress,
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
+                )
             }
         }
         Spacer(Modifier.width(14.dp))
